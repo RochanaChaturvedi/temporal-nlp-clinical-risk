@@ -6,8 +6,8 @@ This repository contains the replication code for the paper:
 ---
 
 ## Repository Structure
-disease_progression/
-├── data/ # Place all data files here
+```disease_progression/
+├── data/ # All data files here
 ├── pretrained/ # Store pretrained models and embeddings
 │ └── llama3.1-8b/ # optional (if using huggingface link, modify config files)
 │ └── llama3.2-1b/ #optional (if using huggingface link, modify config files)
@@ -19,7 +19,7 @@ disease_progression/
 │ └── inference
 │ └── verifier
 └── environment.yml # Conda environment configuration
-
+```
 ---
 
 ## Installation
