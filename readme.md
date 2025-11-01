@@ -11,6 +11,7 @@ This repository contains the replication code for the paper:
 ├── pretrained/ # Store pretrained models and embeddings
 │ └── llama3.1-8b/ # optional (if using huggingface link, modify config files)
 │ └── llama3.2-1b/ #optional (if using huggingface link, modify config files)
+| └── biomedbert/ #optional (if using huggingface link, modify config files)
 ├── hitgnn
 │ ├── extract_tkg/ # Temporal graph extraction
 │ ├── dynamic_gnn/ # Temporal GNN training/inference
@@ -29,9 +30,8 @@ This repository contains the replication code for the paper:
 3. Add pretrained models and embeddings to the `pretrained/` directory, including:
    - `graphtrex.pt`
    - `spantrex.pt`
-   - `cui2vec_embeddings.bin`
-   - (Optional) `biomedbert/`, `llama3.1-8b/`, `llama3.2-1b/` 
-     Otherwise, modify model paths in the configuration files accordingly.
+   - `cui2vec_embeddings.bin` # KG embeddings from https://github.com/r-mal/umls-embeddings
+   - (Optional) `biomedbert/`, `llama3.1-8b/`, `llama3.2-1b/` Otherwise, modify model paths in the configuration files to use huggingface endpoints.
 4. Create and activate the environment:
    Modify prefix in environment.yml: /home/.conda/envs/ to your conda path 
    conda env create -f environment.yml
