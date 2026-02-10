@@ -15,12 +15,13 @@ def compute_average_semtype_emb():
         ctx += 1
     return rs / ctx
 
-def prepare_configs(modelname, models_dir, verbose=True):
+def prepare_configs(models_dir, verbose=True):
     if verbose: print('Config {}'.format("basic"), flush=True)
     BASE_PATH = dirname(realpath(__file__))
     configs = pyhocon.ConfigFactory.parse_file(join(BASE_PATH, 'configs/basic.conf'))["basic"]
     configs['dataset'] = TEMPORAL
-    configs['modelname'] = modelname
+    configs['model_path']= os.path.join(configs['model_path'], configs['modelname'])
+    if 'graphtrex' in configs['modelname']: configs['USE_GNN']= True
     if verbose: print(configs, flush=True)
 
     # Specific configs for each dataset
