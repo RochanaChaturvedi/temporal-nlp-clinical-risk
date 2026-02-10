@@ -110,7 +110,7 @@ def train_model(model, train_loader, val_loader, criterion, num_epochs=10):
     num_training_steps = num_epochs * len(train_loader)
     optimizer, scheduler = setup_optimizer_and_scheduler(model, num_training_steps)
 
-    best_val_f1 = 0.0
+    best_val_auc = 0
     best_val_loss = float('inf')
     best_model = None
     patience_counter = 0
@@ -146,8 +146,8 @@ def train_model(model, train_loader, val_loader, criterion, num_epochs=10):
         val_f1 = f1_score(val_labels, val_preds, average="macro")
         print(f"Val Loss: {val_loss / len(val_loader):.4f}, F1: {val_f1:.4f}, AUC: {val_auc:.4f}")
         
-        if val_loss < best_val_loss:# or val_f1 > best_val_f1: 
-            best_val_f1, best_val_loss = val_f1, val_loss
+        if val_loss < best_val_loss:
+            best_val_auc, best_val_loss = val_auc, val_loss
             save_model_checkpoint(model, optimizer, epoch, val_f1, val_loss, f"{model_save_path}.pt")
             patience_counter = 0
         else:
@@ -159,7 +159,7 @@ def train_model(model, train_loader, val_loader, criterion, num_epochs=10):
 
     if best_model:
         model.load_state_dict(torch.load(f"{model_save_path}.pt")['model_state_dict'])
-    return model
+    return model, best_val_auc
 
 def run_test_ensemble_with_ids(test_loader, model_paths, device='cuda'):
     all_fold_probs = []
@@ -242,15 +242,18 @@ def prepare_data(config, datapath):
     print(ALL_EDGE_TYPES)
     set_seed(config['SEED'])
     full_train_data = torch.load(f'{datapath}{config["visits"]}train{config["version"]}.pt')
-    test_data = torch.load(f'{datapath}{config["visits"]}test{config["version"]}.pt') 
-    if config['filter_edges']=='kg':
-        keep_ids = torch.tensor([0, 1], device=device)# if torch.cuda.is_available() else 'cpu')
+    test_data = torch.load(f'{datapath}{config["visits"]}test{config["version"]}.pt')     if config['filter_edges'] in [ 'sem_only', 'kg']:
+        drop_edges = ["BEFORE", "SIMULTANEOUS", "AFTER"]
+        if config['filter_edges'] =='kg':
+            drop_edges.append('T186')
+        temporal_index = [i for i, x in enumerate(ALL_EDGE_TYPES) if x in drop_edges]
+        keep_ids = torch.tensor(temporal_index, device=device)# if torch.cuda.is_available() else 'cpu')
         for  split in [full_train_data, test_data]:
             for data in split:
                 mask = (data.edge_type.unsqueeze(1) == keep_ids).any(dim=1)  # mask for edge_type ∈ {0, 1}
                 data.edge_index = data.edge_index[:, mask]
                 data.edge_type = data.edge_type[mask]
-                if config['keep_nodes']:
+                if config['filter_edges'] =='kg':
                     keep_node_ids = torch.arange(11, device=device) #filter out/remove semantic nodes too--all after 10
                     data.node_type = data.node_type.to(device)
                     valid_mask = torch.isin(data.node_type, keep_node_ids)
@@ -269,9 +272,10 @@ def prepare_data(config, datapath):
                     # Reindex edges to match new compact node indices
                     data.edge_index = old_to_new[data.edge_index]
         
-        num_relations = 2
+        num_relations = 2 if config['FLIP'] and config['filter_edges'] =='kg' else 3 if config['FLIP'] else 4
     elif config['filter_edges']=='temporal':
-        DROP_EDGE_TYPES = torch.tensor([0, 1], device='cuda' if torch.cuda.is_available() else 'cpu')
+        temporal_index = [i for i, x in enumerate(ALL_EDGE_TYPES) if x in ["BEFORE", "SIMULTANEOUS", "AFTER"]]
+        DROP_EDGE_TYPES = torch.tensor(temporal_index, device='cuda' if torch.cuda.is_available() else 'cpu')
         all_edge_types = []
         for split in [full_train_data, test_data]:
             for data in split:
@@ -288,41 +292,10 @@ def prepare_data(config, datapath):
                 data.edge_type = data.edge_type[keep_mask]
                 data.edge_type = remap_tensor[data.edge_type]
         # keep_node_ids = torch.arange(3, device=device)
-        num_relations = len(ALL_EDGE_TYPES)-2
-    elif config['filter_edges']=='remap':
-        num_relations =3
-        for  split in [full_train_data, test_data]:
-            for data in split:
-                data.edge_type = torch.where(data.edge_type == 0, 
-                                                    torch.tensor(0, device=data.edge_type.device), 
-                                                torch.where(
-                                                    data.edge_type == 1, 
-                                                        torch.tensor(1, device=data.edge_type.device), 
-                                                    torch.tensor(2, device=data.edge_type.device)
-                                                )
-                                            )
+        ndropped = 2 if config['FLIP'] else 3
+        num_relations = len(ALL_EDGE_TYPES)-ndropped
     else:
-        num_relations = len(ALL_EDGE_TYPES)
-        if config['keep_nodes']:
-            keep_node_ids = torch.arange(config['keep_nodes'], device=device) #filter out/remove semantic nodes
-            for  split in [full_train_data, test_data]:
-                for data in split:
-                    data.node_type = data.node_type.to(device)
-                    valid_mask = torch.isin(data.node_type, keep_node_ids)
-                    # Map old node indices to new compact indices
-                    old_to_new = -torch.ones(valid_mask.size(0), dtype=torch.long, device=device)
-                    old_to_new[valid_mask] = torch.arange(valid_mask.sum(), device=device)
-                    data.x = data.x[valid_mask]
-                    data.doc_id = data.doc_id.to(device)
-                    data.doc_id = data.doc_id[valid_mask]
-                    data.node_type = data.node_type[valid_mask].to(device)
-                    # Filter edges to keep only those between valid nodes
-                    src, dst = data.edge_index
-                    edge_node_mask = valid_mask[src] & valid_mask[dst]
-                    data.edge_index = data.edge_index[:, edge_node_mask]
-                    data.edge_type = data.edge_type[edge_node_mask]
-                    # Reindex edges to match new compact node indices
-                    data.edge_index = old_to_new[data.edge_index]
+        num_relations = len(ALL_EDGE_TYPES)            
             
     labels = [int(data.y) if torch.is_tensor(data.y) else data.y for data in full_train_data]
     test_loader = PyGDataLoader(test_data, batch_size=config['batch_size'], shuffle=False)
@@ -353,8 +326,11 @@ if __name__ == "__main__":
             val_loader = PyGDataLoader(val_data, batch_size=config['batch_size'], shuffle=False)
             val_loaders.append(val_loader)
             model = create_model()
-            model = train_model(model, train_loader, val_loader, criterion, num_epochs=config['num_epochs'])
+            model,auc = train_model(model, train_loader, val_loader, criterion, num_epochs=config['num_epochs'])
             torch.save(model.state_dict(), f"{model_save_path}model_fold{fold}.pt")
+            auc_mean+=auc
+        auc_mean = auc_mean/(fold+1)
+    print(f"Mean Val auc: {auc_mean}")
 
     # Run ensemble on test
     print("\nRunning ensemble on test set")
