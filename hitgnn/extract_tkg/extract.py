@@ -25,8 +25,6 @@ from itertools import combinations
 from pymetamap import MetaMap
 from sqlitedict import SqliteDict
 
-
-model_variant = 'graphtrex'
 CACHE_DIR = "umls/"
 UMLS_CONCEPTS_SQLITE = join(CACHE_DIR, 'umls_concepts.sqlite')
 METAMAP_PATH = '../../metamap/public_mm/bin/metamap20'
@@ -375,7 +373,7 @@ if __name__ == "__main__":
     gc.collect()
     
     print("Loading the model...") 
-    configs = prepare_configs(f'{model_variant}.pt', '../../pretrained')
+    configs = prepare_configs('../../pretrained')
 
     set_seed(configs['seed'])
 
@@ -391,7 +389,7 @@ if __name__ == "__main__":
             df = pd.read_csv(f"{configs['mimicdatapath']}{split}.csv")
             df.AIM_GROUP = df.AIM_GROUP.apply(lambda x: 1 if x=="yes" else 0)
             for label in [0,1]:
-                get_tkg(f"{split}_{label}", model, transformer, autotokenizer, df[df.AIM_GROUP==label], configs, f"output/{model_variant}/{configs['inference_data']}")
+                get_tkg(f"{split}_{label}", model, transformer, autotokenizer, df[df.AIM_GROUP==label], configs, f"output/{configs['modelname'].split('.')[0]}/{configs['inference_data']}")
     
     if configs['inference_data'] =="ui":
 
@@ -414,4 +412,4 @@ if __name__ == "__main__":
             for label in[0,1]:
                 data = ex[ex.AIM_GROUP==label]    
                 print(f"Extracting last 10 Tkg from {len(data.PATIENT_ID.unique())} patients.")  
-                get_tkg(f"{split}_{label}", model, transformer, autotokenizer, data, configs, f"output/{model_variant}/{configs['inference_data']}")#, date_diff)
+                get_tkg(f"{split}_{label}", model, transformer, autotokenizer, data, configs, f"output/{configs['modelname'].split('.')[0]}/{configs['inference_data']}")#, date_diff)
