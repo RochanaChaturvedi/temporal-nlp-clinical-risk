@@ -4,12 +4,11 @@ import torch.nn as nn
 from torch.nn.utils.rnn import pad_sequence
 import torch_geometric.nn as pyg_nn
 import torch.nn.functional as F
-from torch_scatter import scatter_mean
+from torch_scatter import scatter_mean, scatter_max
 from const import *
 from torch_geometric.nn import global_mean_pool, global_max_pool
 # from torch_geometric_temporal.nn import STConv
 from torch_geometric.nn import RGCNConv, GATConv , SAGEConv
-# from torch_scatter import scatter_mean, scatter_softmax
 # if config['pool_node_type']:
 #         self.node_type_attention = nn.Parameter(torch.randn(self.num_node_types))
 #          if config['pool_node_type']:
@@ -25,24 +24,27 @@ class BinaryGraphClassifier(nn.Module):
         self.layer_norms = nn.ModuleList()
         self.num_relations=num_relations
         self.num_node_types = len(ALL_NODE_TYPES)        
-        if config['gnn_fn'] =="RGCN": 
+        if config['gnn_fn'].upper() =="RGCN": 
             self.convs.append(RGCNConv(in_channels, hidden_channels, num_relations))
             self.layer_norms.append(nn.LayerNorm(hidden_channels))            
             for _ in range(1,num_layers):
                 self.convs.append(RGCNConv(hidden_channels, hidden_channels, num_relations))
                 self.layer_norms.append(nn.LayerNorm(hidden_channels))
-        elif config['gnn_fn'] =='GAT': 
+        elif config['gnn_fn'].upper() =='GAT': 
             self.convs.append(GATConv(in_channels, hidden_channels))
             self.layer_norms.append(nn.LayerNorm(hidden_channels))            
             for _ in range(1,num_layers):
                 self.convs.append(GATConv(hidden_channels, hidden_channels))
                 self.layer_norms.append(nn.LayerNorm(hidden_channels))
-        elif config['gnn_fn'] =='graphsage':             
+        elif config['gnn_fn'].lower() =='graphsage':             
             self.convs.append(SAGEConv(in_channels, hidden_channels))
             self.layer_norms.append(nn.LayerNorm(hidden_channels))            
             for _ in range(1,num_layers):
                 self.convs.append(SAGEConv(hidden_channels, hidden_channels))
                 self.layer_norms.append(nn.LayerNorm(hidden_channels))
+        else:
+            print("Unsupported GNN Encoder...exiting")
+            exit()
         self.dropout = dropout
         self.use_dem = use_dem        
         if self.use_dem:
@@ -112,7 +114,10 @@ class BinaryGraphClassifier(nn.Module):
         unique_doc_ids, inverse_indices = torch.unique(combined_doc_ids, return_inverse=True)
         num_docs = unique_doc_ids.size(0)
         # Compute document embeddings by averaging node features
-        doc_embeddings = scatter_mean(x, inverse_indices, dim=0, dim_size=num_docs)
+        if config["pooling"] == "mean":
+            doc_embeddings = scatter_mean(x, inverse_indices, dim=0, dim_size=num_docs)
+        else:
+            doc_embeddings, _ = scatter_max(x, inverse_indices, dim=0, dim_size=num_docs)
         doc_patient_ids = unique_doc_ids // config['visits'] 
         max_docs_per_patient = (doc_patient_ids.bincount()).max().item()
         doc_seq = torch.zeros(total_patients, max_docs_per_patient, x.size(1), device=device)
@@ -148,10 +153,12 @@ class BinaryGraphClassifier(nn.Module):
         if config['classifier']=='gnn':
             x = F.dropout(x, p=self.dropout, training=self.training)
             x = self.lin(x)
+        return x
 
 class HierarchicalCNNLSTMClassifier(nn.Module):
-    def __init__(self, in_channels, hidden_channels, num_relations, num_layers, use_dem, dropout):
+    def __init__(self, in_channels, hidden_channels, num_relations, use_dem, dropout):
         super().__init__()
+        print("CLSTM classifier init")
         self.use_dem = use_dem
         self.dropout = dropout
         # 1D CNN for processing nodes as a "sentence"
@@ -172,10 +179,15 @@ class HierarchicalCNNLSTMClassifier(nn.Module):
         #     batch_first=True,
         #     dropout=dropout if 2 > 1 else 0,
         #     bidirectional=True
-        # )
-        self.rnn =  nn.LSTM(input_size=hidden_channels, hidden_size=hidden_channels//2,#num_layers=2,
-                                        batch_first=True, dropout=dropout, bidirectional=True)
-        
+        # # )
+        # self.rnn =  nn.LSTM(input_size=hidden_channels, hidden_size=hidden_channels//2,#num_layers=2,
+        #                                 batch_first=True, dropout=dropout, bidirectional=True)
+        self.rnn = nn.LSTM(input_size=hidden_channels,
+                            hidden_size=hidden_channels,      # <-- NOT //2
+                            num_layers=2,                     # <-- because checkpoint has l1 params
+                            batch_first=True,
+                            dropout=dropout,
+                            bidirectional=True)
         # Define metadata encoders if using demographic data
         if self.use_dem:
             self.gender_emb = nn.Embedding(2, 8)  # F:0, M:1            
@@ -184,11 +196,12 @@ class HierarchicalCNNLSTMClassifier(nn.Module):
             demdata_dim = 24  # 8 + 8 + 8
         else:
             demdata_dim = 0
-        self.lin = nn.Linear(hidden_channels+demdata_dim, 1)
+        self.lin = nn.Linear(hidden_channels*2+demdata_dim, 1)
         # Output layer
         # self.lin = nn.Linear(hidden_channels * 2 + demdata_dim, 1)  # *2 for bidirectional
 
     def forward(self, batch): 
+        print("clstm forward")
         device = next(self.parameters()).device      
         x = batch.x.to(device)
         patient_ids = batch.batch.to(device)
@@ -252,6 +265,3 @@ class HierarchicalCNNLSTMClassifier(nn.Module):
         x = F.dropout(x, p=self.dropout, training=self.training)
         x = self.lin(x)
         return x
-
-
-        
