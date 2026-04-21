@@ -1,7 +1,7 @@
 # Early Risk Prediction with Temporally and Contextually Grounded Clinical Language Processing
 
 This repository contains the replication code for the paper:  
-**Early Risk Prediction with Temporally and Contextually Grounded Clinical Language Processing**
+**Early Risk Prediction with Temporally and Contextually Grounded Clinical Language Processing** (accepted at TACL)
 
 It introduces two complementary approaches for temporally and contextually grounded risk prediction from longitudinal clinical notes. First, we introduce HIT-GNN, a hierarchical temporal graph neural network that integrates intra-note temporal event structure, inter-visit dynamics, and medical knowledge to model patient trajectories at fine-grained temporal resolution. Second, we propose REVEAL, a lightweight test-time framework that distills the reasoning of large language models into smaller fine-tuned verifier models, enabling faithful predictions alongside explanations and without requiring full-scale finetuning of larger models.
 
@@ -77,3 +77,14 @@ III. ReVeAL Pipeline
    - Generate verifier data: python create_verifier_data.py
    - Fine-tune the verifier (a smaller model): python finetune.py
    - For inference: prepare reasoning traces (10 per test sample) using I, then run: python verifier_inference.py
+
+# Citation
+If you find this code and data useful in your work, please cite:
+
+@article{Chaturvedi2025EarlyRP,
+  title={Early Risk Prediction with Temporally and Contextually Grounded Clinical Language Processing},
+  author={Rochana Chaturvedi and Yue Zhou and Andrew D. Boyd and Brian T. Layden and Mudassir M. Rashid and Lu Cheng and Ali Cinar and Barbara Di Eugenio},  
+  year={2025},  
+  volume={abs/2511.22038},  
+  url={[https://api.semanticscholar.org/CorpusID:283440917](https://arxiv.org/pdf/2511.22038)}
+}
